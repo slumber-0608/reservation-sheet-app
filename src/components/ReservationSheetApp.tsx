@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   formatMonthKey,
-  getCurrentJstYearMonth,
+  getJstDate, dateValue, parseDate, tomorrow, formatJapaneseDate, type CalendarDate,
   getDayKind,
   getDaysInMonth,
   isHolidayKind,
 } from "@/lib/date-utils";
+import { flushSync } from "react-dom";
+import { ReservationSheet } from "./ReservationSheet";
 import { Calendar } from "./Calendar";
 import { MonthSelector } from "./MonthSelector";
 import { PrintAllSheets } from "./PrintAllSheets";
@@ -17,8 +19,11 @@ const STORAGE_KEY = "reservation-sheet-app:custom-holidays:v1";
 
 type CustomHolidayState = Record<string, number[]>;
 
-export function ReservationSheetApp() {
-  const initialMonth = useMemo(() => getCurrentJstYearMonth(), []);
+export function ReservationSheetApp({ today = getJstDate() }: { today?: CalendarDate }) {
+  const initialMonth = today;
+  const [value, setValue] = useState(dateValue(today));
+  const [single, setSingle] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [year, setYear] = useState(initialMonth.year);
   const [month, setMonth] = useState(initialMonth.month);
   const [selectedDay, setSelectedDay] = useState(1);
@@ -29,6 +34,11 @@ export function ReservationSheetApp() {
   const monthKey = formatMonthKey(year, month);
   const customDays = customByMonth[monthKey] ?? [];
   const daysInMonth = getDaysInMonth(year, month);
+
+  const date = parseDate(value);
+  const kind = date && getDayKind(date, customByMonth[formatMonthKey(date.year, date.month)] ?? []);
+  const dayTarget = single && date;
+  const currentDay = today.year === year && today.month === month ? today.day : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -63,21 +73,24 @@ export function ReservationSheetApp() {
 
   const changeMonth = (nextYear: number, nextMonth: number) => {
     if (!Number.isFinite(nextYear) || nextYear < 1948 || nextYear > 2099) return;
+    setSingle(false);
     setYear(nextYear);
     setMonth(nextMonth);
     setSelectedDay(1);
   };
 
-  const toggleDay = (day: number) => {
-    const kind = getDayKind({ year, month, day }, customDays);
+  const toggleDay = (target: CalendarDate) => {
+    const { day } = target;
+    const key = formatMonthKey(target.year, target.month);
+    const kind = getDayKind(target, customByMonth[key] ?? []);
     if (isHolidayKind(kind) && kind !== "custom") return;
 
     setCustomByMonth((current) => {
-      const currentDays = current[monthKey] ?? [];
+      const currentDays = current[key] ?? [];
       const nextDays = currentDays.includes(day)
         ? currentDays.filter((currentDay) => currentDay !== day)
         : [...currentDays, day].sort((a, b) => a - b);
-      return { ...current, [monthKey]: nextDays };
+      return { ...current, [key]: nextDays };
     });
   };
 
@@ -85,96 +98,90 @@ export function ReservationSheetApp() {
     setCustomByMonth((current) => ({ ...current, [monthKey]: [] }));
   };
 
-  const printMonth = () => {
-    // All monthly sheets are already mounted. Keep this call in the click
-    // handler so browsers can associate it with the user's gesture.
+  function print(onlyDay: boolean) {
+    // Commit the target before printing, without leaving the click event.
+    flushSync(() => setSingle(onlyDay));
     try {
       window.print();
       setPrintError(false);
     } catch {
       setPrintError(true);
     }
-    // Some browsers silently ignore print(). Keep the manual steps visible;
-    // returning from print() does not prove a dialog opened or printing succeeded.
-  };
+  }
 
-  return (
-    <>
-      <div className="app-shell">
-        <header className="site-header">
-          <a className="brand" href="#top" aria-label="予約表ジェネレーター ホーム">
-            <span className="brand-mark" aria-hidden="true">予</span>
-            <span>予約表ジェネレーター</span>
-          </a>
-          <span className="header-note">A4・1日1ページ</span>
-        </header>
+  function chooseDay(next: string) {
+    setValue(next);
+    setSingle(true);
+  }
 
-        <main id="top">
-          <section className="hero">
-            <p className="eyebrow">RESERVATION SHEET GENERATOR</p>
-            <h1>紙の予約表を、<br />迷わず準備。</h1>
-            <p className="hero-copy">年月を選び、休日を確認するだけ。ひと月分の予約表をA4でまとめて印刷できます。</p>
+  return <>
+    <div className="app-shell">
+      <header className="site-header"><div>
+        <svg width="30" height="30" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18M7 14h2m3 0h1m3 0h1M7 17h2m3 0h1"/>
+        </svg>
+        しゃぶ葉<span>予約表作成</span>
+      </div></header>
+      <main>
+        <h1>月間予約表の印刷</h1>
+        <div className="workspace">
+          <div className="panel monthly">
             <MonthSelector year={year} month={month} onChange={changeMonth} />
-          </section>
-
-          <div className="content-grid">
-            <Calendar
-              year={year}
-              month={month}
-              customDays={customDays}
-              onToggleDay={toggleDay}
-              onClear={clearCustomDays}
-            />
-
-            <PrintPreview
-              year={year}
-              month={month}
-              daysInMonth={daysInMonth}
-              customDays={customDays}
-              selectedDay={selectedDay}
-              onSelectedDayChange={setSelectedDay}
-            />
-
-            <div className="print-card-slot">
-              <aside className="print-card" aria-labelledby="print-title">
-                <p className="eyebrow">STEP 3</p>
-                <h2 id="print-title">この月を印刷</h2>
-                <p><strong>{year}年{month}月</strong>の予約表を、日付順に<strong>{daysInMonth}ページ</strong>生成します。</p>
-                <dl className="print-summary">
-                  <div><dt>用紙</dt><dd>A4縦</dd></div>
-                  <div><dt>ページ</dt><dd>1日1枚</dd></div>
-                  <div><dt>追加休日</dt><dd>{customDays.length}日</dd></div>
-                </dl>
-                <button type="button" className="primary-button" onClick={printMonth}>
-                  この月を印刷
-                </button>
-                {printError && (
-                  <p className="print-error" role="alert">
-                    このブラウザでは印刷を開始できませんでした。下の手順をお試しください。
-                  </p>
-                )}
-                <section className="print-help" aria-labelledby="print-help-title">
-                  <h3 id="print-help-title">印刷画面が開かないとき</h3>
-                  <ul>
-                    <li><strong>iPhone（Safari）：</strong>共有メニューから「プリント」を選びます。</li>
-                    <li><strong>Android（Chrome）：</strong>右上の「⋮」→「共有」→「印刷」を選びます。</li>
-                    <li><strong>アプリ内ブラウザ：</strong>メニューから「Safariで開く」「Chromeで開く」などを選び、開いたブラウザで年月・追加休日を確認してから印刷してください。追加休日は別のブラウザへ引き継がれない場合があります。</li>
-                  </ul>
-                  <p>PDFで保存する場合：iPhoneは「プリント」のプレビューを広げ、共有から「ファイルに保存」。Androidは印刷画面で「PDFとして保存」を選びます。項目名や対応状況はOS・ブラウザによって異なります。</p>
-                  <p>共有メニューからも、選択中の月の全日分を印刷します。用紙はA4・縦を選び、ページ数が{daysInMonth}ページになっていることを確認してください。</p>
-                </section>
-                <p className="print-hint">印刷画面では「ヘッダーとフッター」をオフ、倍率を100%にするときれいに収まります。</p>
-              </aside>
-            </div>
+            <Calendar year={year} month={month} today={currentDay} customDays={customDays}
+              onToggleDay={(day) => { setSingle(false); toggleDay({ year, month, day }); }}
+              onClear={() => { setSingle(false); clearCustomDays(); }} />
           </div>
-        </main>
-
-        <footer className="site-footer">
-          <p>予約情報は保存しません。追加休日だけ、この端末のブラウザに保存されます。</p>
-        </footer>
-      </div>
-
-      <PrintAllSheets year={year} month={month} customDays={customDays} />
-    </>
-  );
+          <aside className="panel print-card" aria-label="印刷設定">
+            <h2>印刷内容</h2>
+            <div className="total" aria-live="polite">
+              <strong>{year}年{month}月</strong><span><b>{daysInMonth}</b> 枚</span>
+            </div>
+            <p>A4縦・1日1ページ</p>
+            <button type="button" className="primary-button" disabled={!storageReady} onClick={() => print(false)}>
+              <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 8V3h12v5M6 17H3V8h18v9h-3M6 14h12v7H6zM17 11h1"/>
+              </svg>この月を印刷
+            </button>
+            <button className="disclosure" aria-expanded={expanded} aria-controls="day-form"
+              onClick={() => { setExpanded(!expanded); setSingle(!expanded); }}>
+              1日分だけ印刷する<span aria-hidden="true">{expanded ? "−" : "＋"}</span>
+            </button>
+            <div id="day-form" hidden={!expanded}>
+              <label htmlFor="print-date">印刷する日付</label>
+              <input type="date" id="print-date" min="1948-01-01" max="2099-12-31"
+                value={value} onChange={e => chooseDay(e.target.value)} />
+              <div className="shortcuts">
+                <button onClick={() => chooseDay(dateValue(getJstDate()))}>今日</button>
+                <button onClick={() => chooseDay(tomorrow())}>明日</button>
+              </div>
+              {date && kind ? <>
+                <p aria-live="polite">{formatJapaneseDate(date)}<br/>
+                  <strong>{kind === "weekday" ? "平日" : kind === "custom" ? "特別休日" : kind === "holiday" ? "祝日" : "休日"}・{isHolidayKind(kind) ? 21 : 20}行</strong>
+                </p>
+                {(kind === "weekday" || kind === "custom") &&
+                  <label className="check"><input type="checkbox" checked={kind === "custom"}
+                    onChange={() => { setSingle(true); toggleDay(date); }} />特別休日にする（月間にも反映）</label>}
+              </> : <p role="alert">1948年から2099年までの日付を選んでください。</p>}
+              <button className="secondary" disabled={!date || !storageReady} onClick={() => print(true)}>この日を印刷（1枚）</button>
+            </div>
+            {printError && <p className="print-error" role="alert">印刷を開始できませんでした。下の手順をお試しください。</p>}
+            <details className="print-help">
+              <summary>印刷画面が開かないとき</summary>
+              <p>iPhone（Safari）は「共有」→「プリント」、Android（Chrome）は「⋮」→「共有」→「印刷」を選びます。Androidでは「PDFとして保存」も選べます。iPhoneではプリントのプレビューを広げて共有から「ファイルに保存」を選びます。</p>
+              <p>アプリ内ブラウザではSafariかChromeで開き直してください。年月や特別休日が引き継がれない場合があります。</p>
+              <p>用紙はA4縦、倍率は100%にし、ヘッダーとフッターをオフにしてください。</p>
+            </details>
+            {expanded && <p className="target" aria-live="polite">共有メニューの印刷対象<br/>{dayTarget ? formatJapaneseDate(dayTarget) + "・1枚" : year + "年" + month + "月・" + daysInMonth + "枚"}</p>}
+          </aside>
+          <PrintPreview single={dayTarget} year={year} month={month} daysInMonth={daysInMonth}
+            customDays={dayTarget ? customByMonth[formatMonthKey(dayTarget.year, dayTarget.month)] ?? [] : customDays}
+            selectedDay={selectedDay} onSelectedDayChange={setSelectedDay}/>
+        </div>
+        <footer>特別休日はこのブラウザに保存されます。予約情報は保存しません。</footer>
+      </main>
+    </div>
+    {dayTarget && kind ? <div className="print-root" aria-hidden="true">
+      <ReservationSheet date={dayTarget} holiday={isHolidayKind(kind)} printClassName="print-sheet" />
+    </div> : <PrintAllSheets year={year} month={month} customDays={customDays} />}
+  </>;
 }

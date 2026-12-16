@@ -14,21 +14,16 @@ export function MonthSelector({ year, month, onChange }: MonthSelectorProps) {
 
   return (
     <section className="month-selector" aria-label="年月を選択">
-      <button type="button" className="icon-button" onClick={() => changeMonth(-1)} aria-label="前の月へ">
-        <span aria-hidden="true">←</span>
+      <button type="button" className="icon-button" disabled={year === 1948 && month === 1} onClick={() => changeMonth(-1)} aria-label="前の月へ">
+        <span aria-hidden="true">‹</span>
       </button>
 
       <div className="month-fields">
         <label>
           <span className="sr-only">年</span>
-          <input
-            type="number"
-            min={1948}
-            max={2099}
-            value={year}
-            onChange={(event) => onChange(Number(event.target.value), month)}
-            aria-label="年"
-          />
+          <select aria-label="年" value={year} onChange={(e) => onChange(Number(e.target.value), month)}>
+            {Array.from({ length: 152 }, (_, i) => <option key={i}>{1948 + i}</option>)}
+          </select>
           <span>年</span>
         </label>
         <label>
@@ -44,8 +39,8 @@ export function MonthSelector({ year, month, onChange }: MonthSelectorProps) {
         </label>
       </div>
 
-      <button type="button" className="icon-button" onClick={() => changeMonth(1)} aria-label="次の月へ">
-        <span aria-hidden="true">→</span>
+      <button type="button" className="icon-button" disabled={year === 2099 && month === 12} onClick={() => changeMonth(1)} aria-label="次の月へ">
+        <span aria-hidden="true">›</span>
       </button>
     </section>
   );

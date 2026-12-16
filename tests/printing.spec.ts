@@ -12,7 +12,7 @@ test("年月・追加休日・プレビュー・同期印刷・代替案内", as
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
-  await page.getByLabel("年", { exact: true }).fill("2026");
+  await page.getByLabel("年", { exact: true }).selectOption("2026");
   await page.getByLabel("月", { exact: true }).selectOption("8");
   const day = page.getByRole("button", { name: "2026年8月12日", exact: false });
   await expect(day).toHaveAttribute("aria-pressed", "false");
@@ -24,7 +24,7 @@ test("年月・追加休日・プレビュー・同期印刷・代替案内", as
   await page.locator(".preview-controls select").selectOption("12");
   await expect(page.locator(".preview-card .reservation-sheet tbody tr")).toHaveCount(21);
   await page.reload();
-  await page.getByLabel("年", { exact: true }).fill("2026");
+  await page.getByLabel("年", { exact: true }).selectOption("2026");
   await page.getByLabel("月", { exact: true }).selectOption("8");
   await expect(day).toHaveAttribute("aria-pressed", "true");
   await page.evaluate(() => {
@@ -36,7 +36,7 @@ test("年月・追加休日・プレビュー・同期印刷・代替案内", as
   await page.getByRole("button", { name: "この月を印刷", exact: true }).click();
   await expect(page.locator("body")).toHaveAttribute("data-print-active", "true");
   await expect(page.locator("body")).toHaveAttribute("data-print-pages", "31");
-  await expect(page.getByRole("heading", { name: "印刷画面が開かないとき" })).toBeVisible();
+  await page.locator("summary").click();
   await expect(page.locator(".print-help")).toContainText("引き継がれない場合");
   await page.evaluate(() => { window.print = () => { throw new Error("not supported"); }; });
   await page.getByRole("button", { name: "この月を印刷", exact: true }).click();
@@ -52,7 +52,7 @@ test("年月・追加休日・プレビュー・同期印刷・代替案内", as
 for (const { year, month, days } of months) {
   test(`${year}-${month}: A4縦 ${days}ページ、空白・日付欠落なし`, async ({ page, browserName }, testInfo) => {
     await page.goto("/");
-    await page.getByLabel("年", { exact: true }).fill(String(year));
+    await page.getByLabel("年", { exact: true }).selectOption(String(year));
     await page.getByLabel("月", { exact: true }).selectOption(String(month));
     await expect(page.locator(".print-root article")).toHaveCount(days);
     // Additional holiday must also fit without creating an extra page.
@@ -98,3 +98,62 @@ for (const { year, month, days } of months) {
     }
   });
 }
+
+test("1日印刷の対象・年越し・うるう日・月間への復帰", async ({page, browserName}, testInfo) => {
+  await page.goto("/");
+  const open = page.getByRole("button", {name:"1日分だけ印刷する"});
+  await expect(open).toHaveAttribute("aria-expanded","false");
+  await page.getByLabel("年",{exact:true}).selectOption("2024");
+  await page.getByLabel("月",{exact:true}).selectOption("2");
+  await page.getByRole("button",{name:/2024年2月29日/}).click();
+  await page.evaluate(() => {
+    window.print = () => {
+      document.body.dataset.pages = String(document.querySelectorAll(".print-root article").length);
+    };
+  });
+  await expect(page.locator(".primary-button")).toHaveCSS("background-color","rgb(0, 119, 111)");
+  await page.screenshot({path:testInfo.outputPath("monthly.png"),fullPage:true,scale:"css"});
+  await open.click();
+  const input = page.locator("#print-date");
+  const today = await page.evaluate(() => new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Tokyo"}).format(new Date()));
+  await expect(input).toHaveValue(today);
+  await page.clock.setFixedTime(new Date("2026-12-31T14:55:00Z"));
+  await page.getByRole("button",{name:"明日",exact:true}).click();
+  await expect(input).toHaveValue("2027-01-01");
+  await expect(page.locator("#day-form")).toContainText("祝日・21行");
+  await page.getByRole("button",{name:"今日",exact:true}).click();
+  await expect(input).toHaveValue("2026-12-31");
+  await input.fill("2024-02-29");
+  const check = page.getByRole("checkbox");
+  await expect(check).toBeChecked();
+  for (const rows of [21,20]) {
+    if (rows === 20) await check.uncheck();
+    await expect(page.locator(".preview-card header")).toContainText("2024年2月29日");
+    await expect(page.locator(".preview-card tbody tr")).toHaveCount(rows);
+    await page.locator(".secondary").click();
+    await expect(page.locator("body")).toHaveAttribute("data-pages","1");
+    await expect(page.locator(".print-root tbody tr")).toHaveCount(rows);
+    await expect(page.locator(".print-root header")).toContainText("2024年2月29日");
+    if (browserName === "chromium") {
+      const data = await page.pdf({preferCSSPageSize:true});
+      const task = getDocument({data:new Uint8Array(data),useSystemFonts:true});
+      try {
+        const pdf = await task.promise;
+        expect(pdf.numPages).toBe(1);
+        const sheet = await pdf.getPage(1);
+        const view = sheet.getViewport({scale:1});
+        expect(view.width).toBeCloseTo(595.28,0);
+        expect(view.height).toBeCloseTo(841.89,0);
+        const text = (await sheet.getTextContent()).items.map(i=>"str" in i ? i.str : "").join("").normalize("NFKC");
+        expect(text).toContain("2024年2月29日");
+        expect(text.match(/電話\s*ネット/g)).toHaveLength(rows);
+        expect(text).toContain("前日までに受け付けてください。");
+      } finally { await task.destroy(); }
+    }
+  }
+  await expect(page.getByRole("button",{name:/2024年2月29日/})).toHaveAttribute("aria-pressed","false");
+  await page.screenshot({path:testInfo.outputPath("day.png"),fullPage:true,scale:"css"});
+  await page.locator(".primary-button").click();
+  await expect(page.locator("body")).toHaveAttribute("data-pages","29");
+  await expect(page.locator(".print-root article")).toHaveCount(29);
+});

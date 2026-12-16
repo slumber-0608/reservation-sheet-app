@@ -8,6 +8,7 @@ import {
 } from "@/lib/date-utils";
 
 type CalendarProps = {
+  today: number | null;
   year: number;
   month: number;
   customDays: number[];
@@ -20,32 +21,26 @@ const KIND_LABELS: Record<DayKind, string> = {
   saturday: "土曜",
   sunday: "日曜",
   holiday: "祝日",
-  custom: "追加休日",
+  custom: "特別休日",
 };
 
-export function Calendar({ year, month, customDays, onToggleDay, onClear }: CalendarProps) {
+export function Calendar({ today, year, month, customDays, onToggleDay, onClear }: CalendarProps) {
   const dates = getMonthDates(year, month);
   const leadingBlanks = (getWeekdayIndex(dates[0]) + 6) % 7;
 
   return (
     <section className="calendar-card" aria-labelledby="calendar-title">
-      <div className="card-heading">
-        <div>
-          <p className="eyebrow">STEP 1</p>
-          <h2 id="calendar-title">休日を確認</h2>
-        </div>
-        <p>平日を押すと「休日扱い」に切り替わります</p>
-      </div>
-
+      <h2 id="calendar-title">特別休日の設定</h2>
+      <p>平日を押すと休日扱いになり、もう一度押すと解除できます。</p>
       <div className="calendar-legend" aria-label="カレンダーの凡例">
         <span><i className="legend-dot weekday" />平日</span>
         <span><i className="legend-dot weekend" />土日・祝日</span>
-        <span><i className="legend-dot custom" />追加休日</span>
+        <span><i className="legend-dot custom" />特別休日</span>
       </div>
 
-      <div className="calendar-grid" role="grid" aria-label={`${year}年${month}月のカレンダー`}>
+      <div className="calendar-grid" role="group" aria-label={`${year}年${month}月のカレンダー`}>
         {CALENDAR_WEEKDAY_LABELS.map((label, index) => (
-          <div className={`weekday-heading weekday-heading-${index}`} role="columnheader" key={label}>
+          <div className={`weekday-heading weekday-heading-${index}`} key={label}>
             {label}
           </div>
         ))}
@@ -63,13 +58,14 @@ export function Calendar({ year, month, customDays, onToggleDay, onClear }: Cale
               className={`calendar-day ${kind}`}
               key={date.day}
               onClick={() => onToggleDay(date.day)}
+              aria-current={today === date.day ? "date" : undefined}
               disabled={isNativeHoliday}
               aria-pressed={kind === "custom"}
               aria-label={`${formatJapaneseDate(date)} ${label}${isNativeHoliday ? "（変更できません）" : "、押して切り替え"}`}
               title={isNativeHoliday ? `${label}のため休日扱いです` : "押して休日扱いを切り替え"}
             >
               <span className="day-number">{date.day}</span>
-              <span className="day-status">{label}</span>
+              <span className="day-status">{kind === "custom" ? "特休" : kind === "holiday" ? "祝日" : today === date.day ? "今日" : ""}</span>
             </button>
           );
         })}
@@ -77,7 +73,7 @@ export function Calendar({ year, month, customDays, onToggleDay, onClear }: Cale
 
       <div className="custom-holiday-summary" aria-live="polite">
         <div>
-          <h3>休日扱いに変更した日</h3>
+          <h3>特別休日</h3>
           {customDays.length ? (
             <p>
               {customDays
@@ -87,7 +83,7 @@ export function Calendar({ year, month, customDays, onToggleDay, onClear }: Cale
                 .join("　")}
             </p>
           ) : (
-            <p className="muted">まだありません</p>
+            <p className="muted">設定なし</p>
           )}
         </div>
         {customDays.length > 0 && (

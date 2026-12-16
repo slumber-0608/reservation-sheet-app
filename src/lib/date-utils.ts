@@ -16,14 +16,16 @@ export function createCalendarDate({ year, month, day }: CalendarDate): Date {
   return new Date(year, month - 1, day, 12, 0, 0, 0);
 }
 
-export function getCurrentJstYearMonth(): Pick<CalendarDate, "year" | "month"> {
+export function getJstDate(now = new Date()): CalendarDate {
   const parts = new Intl.DateTimeFormat("ja-JP", {
     timeZone: "Asia/Tokyo",
     year: "numeric",
     month: "numeric",
-  }).formatToParts(new Date());
+    day: "numeric",
+  }).formatToParts(now);
 
   return {
+    day: Number(parts.find((part) => part.type === "day")?.value),
     year: Number(parts.find((part) => part.type === "year")?.value),
     month: Number(parts.find((part) => part.type === "month")?.value),
   };
@@ -76,3 +78,19 @@ export function moveMonth(year: number, month: number, offset: number): Pick<Cal
   return { year: moved.getFullYear(), month: moved.getMonth() + 1 };
 }
 
+
+export function dateValue(date: CalendarDate) {
+  return formatMonthKey(date.year, date.month) + "-" + String(date.day).padStart(2, "0");
+}
+
+export function parseDate(value: string): CalendarDate | null {
+  const [year, month, day] = value.split("-").map(Number);
+  if (!(year >= 1948 && year <= 2099 && month >= 1 && month <= 12 &&
+      day >= 1 && day <= getDaysInMonth(year, month))) return null;
+  return { year, month, day };
+}
+
+export function tomorrow() {
+  const { year, month, day } = getJstDate();
+  return new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+}
