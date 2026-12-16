@@ -5,6 +5,7 @@ import { getDayKind, isHolidayKind, type CalendarDate } from "@/lib/date-utils";
 import { ReservationSheet } from "./ReservationSheet";
 
 type PrintPreviewProps = {
+  single?: CalendarDate | false | null;
   year: number;
   month: number;
   daysInMonth: number;
@@ -17,6 +18,7 @@ const A4_WIDTH_PX = (210 / 25.4) * 96;
 const A4_HEIGHT_PX = (297 / 25.4) * 96;
 
 export function PrintPreview({
+  single,
   year,
   month,
   daysInMonth,
@@ -26,7 +28,7 @@ export function PrintPreview({
 }: PrintPreviewProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
-  const date: CalendarDate = { year, month, day: selectedDay };
+  const date: CalendarDate = single || { year, month, day: selectedDay };
   const holiday = isHolidayKind(getDayKind(date, customDays));
 
   useEffect(() => {
@@ -44,10 +46,10 @@ export function PrintPreview({
     <section className="preview-card" aria-labelledby="preview-title">
       <div className="card-heading preview-heading">
         <div>
-          <p className="eyebrow">STEP 2</p>
-          <h2 id="preview-title">予約表を確認</h2>
+
+          <h2 id="preview-title">{single ? "1日分の印刷プレビュー" : "印刷プレビュー"}</h2>
         </div>
-        <div className="preview-controls" aria-label="プレビューする日を変更">
+        {!single && <div className="preview-controls" aria-label="プレビューする日を変更">
           <button
             type="button"
             className="small-button"
@@ -73,7 +75,7 @@ export function PrintPreview({
           >
             次の日
           </button>
-        </div>
+        </div>}
       </div>
 
       <div className="preview-viewport" ref={viewportRef}>
